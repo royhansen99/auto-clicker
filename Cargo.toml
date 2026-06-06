@@ -1,0 +1,11 @@
+[package]
+name = "auto-clicker"
+version = "0.0.1"
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+chrono = "0.4.44"
+inputbot = "0.5.1"
+rand = "0.8.4"
