@@ -4,6 +4,7 @@ use inputbot::KeybdKey::{LControlKey, QKey, CapsLockKey, Numrow4Key};
 use std::process;
 use rand::Rng;
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 // Get random number to match it to a random interval (makes it harder for anti-cheats to detect)
 fn get_rands(n: &u64) -> u64 {
@@ -39,17 +40,15 @@ fn main() {
 
     let caps_timeout = 300;
     let running = Arc::new(Mutex::new(1));
-    let instance = Arc::new(Mutex::new(0));
-    let caps_active = Arc::new(Mutex::new(false));
-    let simulated_click = Arc::new(Mutex::new(false));
+    let instance = Arc::new(AtomicUsize::new(0));
+    let caps_active = Arc::new(AtomicBool::new(false));
+    let simulated_click = Arc::new(AtomicBool::new(false));
     
     {
         let caps_clone = caps_active.clone();
         let running_clone = running.clone();
         CapsLockKey.bind(move || {
-            if let Ok(ref mut c) = caps_clone.lock() {
-                **c = true;
-            }
+            caps_clone.store(true, Ordering::Relaxed);
 
             if caps_timeout > 0 {
                 // Abort after 500 ms if autoclicking hasn't started yet.
@@ -58,9 +57,7 @@ fn main() {
                 );
 
                 if running_clone.try_lock().is_ok() {
-                    if let Ok(ref mut c) = caps_clone.lock() {
-                        **c = false;
-                    }
+                    caps_clone.store(false, Ordering::Relaxed);
                 }
             }
         });
@@ -69,23 +66,21 @@ fn main() {
     {
         let caps_clone = caps_active.clone();
         Numrow4Key.bind(move || {
-            if let Ok(ref mut cap) = caps_clone.lock() {
-                **cap = false;
-            }
+            caps_clone.store(false, Ordering::Relaxed);
         });
     }
 
     {
         let caps_clone = caps_active.clone();
         LeftButton.bind(move || {
-            if LeftButton.is_pressed() && *caps_clone.lock().unwrap() {
+            if LeftButton.is_pressed() && caps_clone.load(Ordering::Relaxed) {
                 match running.try_lock() {
                     Ok(_) => {
-                        let mut current_instance = *instance.lock().unwrap(); 
+                        let mut current_instance = instance.load(Ordering::Relaxed); 
 
                             let mut i = 0;
                             while i < 70 {
-                                let instance_check = *instance.lock().unwrap(); 
+                                let instance_check = instance.load(Ordering::Relaxed); 
 
                                 if current_instance != instance_check {
                                     current_instance = instance_check;
@@ -94,11 +89,9 @@ fn main() {
                                     i += 1;
                                 }
 
-                                if *caps_clone.lock().unwrap() == false { break; }
+                                if !caps_clone.load(Ordering::Relaxed) { break; }
 
-                                if let Ok(ref mut sim) = simulated_click.lock() {
-                                    **sim = true;
-                                }
+                                simulated_click.store(true, Ordering::Relaxed);
 
                                 LeftButton.press();
 
@@ -115,30 +108,24 @@ fn main() {
                                 LeftButton.release();
 
                                 if i == 50 {
-                                    let mut c = caps_clone.lock();
-
-                                    if let Ok(ref mut caps_clone) = c {
-                                        **caps_clone = false;
-                                    }
+                                    caps_clone.store(false, Ordering::Relaxed);
                                 }
                             }
                     },
                     Err(_) => {
-                        if let Ok(ref mut sim) = simulated_click.lock() {
-                            if **sim == true {
-                                **sim = false;
+                        let old = simulated_click.swap(false, Ordering::Relaxed);
+                        if old == true { return; }
 
-                                return;
-                            }
-                        }
-
-                        if let Ok(ref mut instance) = instance.lock() {
-                            if **instance > 1000 {
-                                **instance = 0;
-                            } else {
-                                **instance += 1;
-                            }
-                        }
+                        let _ = instance.fetch_update(
+                            Ordering::Relaxed,
+                            Ordering::Relaxed,
+                            |current| {
+                                if current > 1000 {
+                                    Some(0)
+                                } else {
+                                    Some(current + 1)
+                                }
+                        });
                     },
                 };
             }
