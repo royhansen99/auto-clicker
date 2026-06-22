@@ -6,12 +6,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8};
 mod common;
 mod menu;
 mod click;
+mod save;
 
 fn main() { 
-    let speed = Arc::new(AtomicU8::new(1));
-    let mode = Arc::new(AtomicU8::new(0));
-    let caps_timeout = Arc::new(AtomicU64::new(300));
-    let fade_timeout = Arc::new(AtomicU64::new(500));
+    let (ok, load_mode, load_speed, load_caps, load_fade) = save::load();
+    let (default_mode, default_speed, default_caps, default_fade) = save::defaults();
+
+    let mode = Arc::new(AtomicU8::new(if ok { load_mode } else { default_mode }));
+    let speed = Arc::new(AtomicU8::new(if ok { load_speed } else { default_speed }));
+    let caps_timeout = Arc::new(AtomicU64::new(if ok { load_caps } else { default_caps }));
+    let fade_timeout = Arc::new(AtomicU64::new(if ok { load_fade } else { default_fade }));
+
     let exit = Arc::new(AtomicBool::new(false));
     let menu_context = menu::create_context();
 
