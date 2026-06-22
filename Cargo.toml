@@ -7,5 +7,8 @@ edition = "2024"
 
 [dependencies]
 chrono = "0.4.44"
+eframe = "0.33.3"
 inputbot = "0.5.1"
 rand = "0.8.4"
+egui_extras = { version = "0.33.3", features = ["image"] }
+image = { version = "0.25.10", features = ["png", "jpeg"] }
