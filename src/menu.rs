@@ -45,6 +45,22 @@ fn reset(menu: &mut MenuUI) {
     save(menu);
 }
 
+pub fn run(context: Context, app: MenuUI) {
+    let _ = eframe::run_native(
+        "auto-clicker",
+        eframe::NativeOptions::default(),
+        Box::new(move |cc| {
+            egui_extras::install_image_loaders(&cc.egui_ctx);
+
+            if let Ok(mut guard) = context.lock() {
+                *guard = Some(cc.egui_ctx.clone());
+            }
+
+            return Ok(Box::new(app));
+        }),
+    );
+}
+
 impl MenuUI {
     pub fn new(
         mode: Arc<AtomicU8>, speed: Arc<AtomicU8>, caps_timeout: Arc<AtomicU64>,
@@ -150,20 +166,4 @@ impl eframe::App for MenuUI {
             }
         });
     }
-}
-
-pub fn run(context: Context, app: MenuUI) {
-    let _ = eframe::run_native(
-        "auto-clicker",
-        eframe::NativeOptions::default(),
-        Box::new(move |cc| {
-            egui_extras::install_image_loaders(&cc.egui_ctx);
-
-            if let Ok(mut guard) = context.lock() {
-                *guard = Some(cc.egui_ctx.clone());
-            }
-
-            return Ok(Box::new(app));
-        }),
-    );
 }
