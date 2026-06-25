@@ -1,5 +1,5 @@
-use eframe::egui;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use eframe::{egui};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use super::common;
 use super::save;
@@ -13,7 +13,6 @@ pub struct MenuUI {
     caps_timeout: Arc<AtomicU64>,
     fade: u64,
     fade_timeout: Arc<AtomicU64>,
-    exit: Arc<AtomicBool>
 }
 
 pub type Context = Arc<Mutex<Option<egui::Context>>>;
@@ -63,8 +62,8 @@ pub fn run(context: Context, app: MenuUI) {
 
 impl MenuUI {
     pub fn new(
-        mode: Arc<AtomicU8>, speed: Arc<AtomicU8>, caps_timeout: Arc<AtomicU64>,
-        fade_timeout: Arc<AtomicU64>, exit: Arc<AtomicBool>
+        mode: Arc<AtomicU8>, speed: Arc<AtomicU8>,
+        caps_timeout: Arc<AtomicU64>, fade_timeout: Arc<AtomicU64>
     ) -> Self {
         Self {
             mode_value: common::mode_to_enum(mode.load(Ordering::Relaxed)),
@@ -74,14 +73,13 @@ impl MenuUI {
             timeout: caps_timeout.load(Ordering::Relaxed),
             caps_timeout,
             fade: fade_timeout.load(Ordering::Relaxed),
-            fade_timeout,
-            exit
+            fade_timeout
         }
     }
 }
 
 impl eframe::App for MenuUI {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(20.0);
 
@@ -159,11 +157,6 @@ impl eframe::App for MenuUI {
                     .max_width(150.0)
                     .max_height(150.0)
             );
-
-
-            if self.exit.load(Ordering::Relaxed) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
         });
     }
 }
