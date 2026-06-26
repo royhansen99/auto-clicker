@@ -7,8 +7,13 @@ edition = "2024"
 
 [dependencies]
 chrono = "0.4.44"
-eframe = "0.33.3"
 rand = "0.8.4"
 egui_extras = { version = "0.33.3", features = ["image"] }
 image = { version = "0.25.10", features = ["png", "jpeg"] }
 rdev = "0.5.3"
+winit = "0.30.13"
+egui-winit = "0.33.3"
+egui-wgpu = "0.33.3"
+egui = "0.33.3"
+wgpu = "27.0.1"
+pollster = "0.4.0"

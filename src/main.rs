@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{thread};
-use std::sync::{Arc};
+use std::sync::{Arc, mpsc, Mutex};
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicBool};
+use rdev::{Event};
 mod common;
-mod menu;
 mod click;
 mod save;
+mod menu;
 
 fn main() { 
     let (ok, load_mode, load_speed, load_caps, load_fade) = save::load();
@@ -17,6 +18,9 @@ fn main() {
     let caps_timeout = Arc::new(AtomicU64::new(if ok { load_caps } else { default_caps }));
     let fade_timeout = Arc::new(AtomicU64::new(if ok { load_fade } else { default_fade }));
     let bind_trigger = Arc::new(AtomicBool::new(false));
+    let bind_str = Arc::new(Mutex::new(String::new()));
+
+    let (ui_queue_tx, ui_queue_rx) = mpsc::channel::<Event>();
 
     {
         let mode_clone = mode.clone();
@@ -24,20 +28,20 @@ fn main() {
         let fade = fade_timeout.clone();
         let speed_clone = speed.clone();
         let bind_trigger_clone = bind_trigger.clone();
+        let bind_str_clone = bind_str.clone();
 
         thread::spawn(move || {
             click::init(
                 mode_clone, timeout, fade, speed_clone,
-                bind_trigger_clone
+                bind_trigger_clone, bind_str_clone, ui_queue_rx
             );
         });
     }
 
     {
-        let app = menu::MenuUI::new(mode.clone(), speed.clone(),
-            caps_timeout.clone(), fade_timeout.clone());
-
-        let menu_context = menu::create_context();
-        menu::run(menu_context, app);
+        menu::start(
+            mode, speed, caps_timeout,
+            fade_timeout, bind_trigger, bind_str, ui_queue_tx
+        );
     }
 }

@@ -2,7 +2,6 @@ use rdev::{listen, simulate, Event, EventType, Key, Button};
 use std::{thread, time::Duration};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-
 use super::common;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -25,6 +24,7 @@ struct ClickContext {
     trigger_active: Arc<AtomicBool>,
     simulated_click: Arc<AtomicBool>,
     bind_trigger: Arc<AtomicBool>,
+    bind_str: Arc<Mutex<String>>,
 
     triggers: Arc<Mutex<[KeySlot; 4]>>,
     quit: [KeySlot; 4],
@@ -34,8 +34,10 @@ struct ClickContext {
 pub fn init(
     mode: Arc<AtomicU8>, timeout: Arc<AtomicU64>,
     fade: Arc<AtomicU64>, speed: Arc<AtomicU8>,
-    bind_trigger: Arc<AtomicBool>
+    bind_trigger: Arc<AtomicBool>, bind_str: Arc<Mutex<String>>,
+    ui_queue_rx: mpsc::Receiver<Event> 
 ) {
+    let bind_str_copy = bind_str.clone();
     let click_context = Arc::new(ClickContext {
         mode, timeout, fade, speed,
 
@@ -44,6 +46,7 @@ pub fn init(
         trigger_active: Arc::new(AtomicBool::new(false)),
         simulated_click: Arc::new(AtomicBool::new(false)),
         bind_trigger,
+        bind_str: bind_str_copy,
         triggers: Arc::new(Mutex::new([
             KeySlot { active: true, key: KeyType::A(Key::CapsLock) },
             KeySlot { active: false, key: KeyType::A(Key::KeyA) },
@@ -101,37 +104,76 @@ pub fn init(
                 }
 
                 loop {
-                    if let Ok(mut is_empty) = w1_ref.try_lock() {
-                        if *is_empty {
-                            *is_empty = false;
-                            let _ = w1_tx_ref.send(event);
+                    if let Ok(mut is_empty) = w1_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w1_tx_ref.send(event);
 
-                            break;
-                        }
-                    } else if let Ok(mut is_empty) = w2_ref.try_lock() {
-                        if *is_empty {
-                            *is_empty = false;
-                            let _ = w2_tx_ref.send(event);
+                        break;
+                    } else if let Ok(mut is_empty) = w2_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w2_tx_ref.send(event);
 
-                            break;
-                        }
-                    } else if let Ok(mut is_empty) = w3_ref.try_lock() {
-                        if *is_empty {
-                            *is_empty = false;
-                            let _ = w3_tx_ref.send(event);
+                        break;
+                    } else if let Ok(mut is_empty) = w3_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w3_tx_ref.send(event);
 
-                            break;
-                        }
-                    } else if let Ok(mut is_empty) = w4_ref.try_lock() {
-                        if *is_empty {
-                            *is_empty = false;
-                            let _ = w4_tx_ref.send(event);
+                        break;
+                    } else if let Ok(mut is_empty) = w4_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w4_tx_ref.send(event);
 
-                            break;
-                        }
+                        break;
                     }
                 }
             });
+        });
+    }
+
+    {
+        let w1_ref = w1.clone();
+        let w2_ref = w2.clone();
+        let w3_ref = w3.clone();
+        let w4_ref = w4.clone();
+        let w1_tx_ref = w1_tx.clone();
+        let w2_tx_ref = w2_tx.clone();
+        let w3_tx_ref = w3_tx.clone();
+        let w4_tx_ref = w4_tx.clone();
+
+        thread::spawn(move || {
+            for event in ui_queue_rx {
+                if let EventType::MouseMove { x: _, y: _ } = event.event_type {
+                    return;
+                }
+
+                if let EventType::Wheel { delta_x: _, delta_y: _ } = event.event_type {
+                    return;
+                }
+
+                loop {
+                    if let Ok(mut is_empty) = w1_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w1_tx_ref.send(event);
+
+                        break;
+                    } else if let Ok(mut is_empty) = w2_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w2_tx_ref.send(event);
+
+                        break;
+                    } else if let Ok(mut is_empty) = w3_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w3_tx_ref.send(event);
+
+                        break;
+                    } else if let Ok(mut is_empty) = w4_ref.try_lock() && *is_empty {
+                        *is_empty = false;
+                        let _ = w4_tx_ref.send(event);
+
+                        break;
+                    }
+                }
+            }
         });
     }
 
@@ -198,6 +240,9 @@ pub fn init(
             }
         });
     }
+
+    let bind_str_copy = bind_str.clone();
+    trigger_to_str(&bind_str_copy, &(*click_context.triggers.lock().unwrap()));
 }
 
 fn keys_match(triggers: &[KeySlot; 4], keys: &KeyList, current: KeyType) -> bool {
@@ -234,17 +279,23 @@ fn handler(click_context: &ClickContext, keys_active: &Arc<Mutex<KeyList>>, even
 
     match event.event_type {
         EventType::KeyPress(key) => {
-            let avail_slot =
-                keys.iter_mut().find(|slot| !slot.active); 
+            let exists =
+                keys.iter().any(|slot| slot.active
+                    && slot.key == KeyType::A(key));
 
-            if let Some(slot) = avail_slot {
-                slot.active = true;
-                slot.key = KeyType::A(key);
-                current = Some(slot.key);
-                is_pressed = true;
+            if !exists {
+                let avail_slot =
+                    keys.iter_mut().find(|slot| !slot.active); 
+
+                if let Some(slot) = avail_slot {
+                    slot.active = true;
+                    slot.key = KeyType::A(key);
+                    current = Some(slot.key);
+                    is_pressed = true;
+                }
+
+                copy_keys = Some(keys.clone()); // Copy after changes.
             }
-
-            copy_keys = Some(keys.clone()); // Copy after changes.
         }
         EventType::KeyRelease(key) => {
             copy_keys = Some(keys.clone()); // Copy before changes.
@@ -260,17 +311,23 @@ fn handler(click_context: &ClickContext, keys_active: &Arc<Mutex<KeyList>>, even
             }
         }
         EventType::ButtonPress(key) => {
-            let avail_slot =
-                keys.iter_mut().find(|slot| !slot.active); 
+            let exists =
+                keys.iter().any(|slot| slot.active
+                    && slot.key == KeyType::B(key));
 
-            if let Some(slot) = avail_slot {
-                slot.active = true;
-                slot.key = KeyType::B(key);
-                current = Some(slot.key);
-                is_pressed = true;
+            if !exists {
+                let avail_slot =
+                    keys.iter_mut().find(|slot| !slot.active); 
+
+                if let Some(slot) = avail_slot {
+                    slot.active = true;
+                    slot.key = KeyType::B(key);
+                    current = Some(slot.key);
+                    is_pressed = true;
+                }
+
+                copy_keys = Some(keys.clone()); // Copy after changes.
             }
-
-            copy_keys = Some(keys.clone()); // Copy after changes.
         }
         EventType::ButtonRelease(key) => {
             copy_keys = Some(keys.clone()); // Copy before changes.
@@ -290,7 +347,9 @@ fn handler(click_context: &ClickContext, keys_active: &Arc<Mutex<KeyList>>, even
 
     drop(keys);
 
-    if let Some(cur) = current {
+    if click_context.bind_trigger.load(Ordering::Relaxed) && is_pressed {
+        return
+    } else if let Some(cur) = current {
         process(&click_context, &copy_keys.unwrap(), cur, is_pressed);
     }
 }
@@ -319,6 +378,9 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                 click_context.simulated_click.store(true, Ordering::Relaxed);
 
                 let _ = simulate(&EventType::ButtonPress(Button::Left));
+                let _ = simulate(&EventType::ButtonRelease(Button::Left));
+
+                click_context.simulated_click.store(false, Ordering::Relaxed);
 
                 thread::sleep(
                     Duration::from_millis(
@@ -326,7 +388,6 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                     )
                 );
 
-                let _ = simulate(&EventType::ButtonRelease(Button::Left));
             }
 
             click_context.trigger_active.store(false, Ordering::Relaxed);
@@ -385,6 +446,16 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
     } else { // Releasing keys, used for keybind registration. 
         if !click_context.bind_trigger.load(Ordering::Relaxed) { return }
 
+        // If only left mouse, dont register.
+        if current == KeyType::B(Button::Left) {
+            let mut count = 0;
+            for i in 0..10 {
+                if keys[i].active { count += 1 }
+            }
+
+            if count == 1 { return }
+        }
+
         click_context.bind_trigger.store(false, Ordering::Relaxed);
 
         if let Ok(mut triggers) = click_context.triggers.lock() {
@@ -403,6 +474,133 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                 triggers[index].active = false;
                 index += 1;
             }
+            
+            trigger_to_str(&click_context.bind_str, &(*triggers));
         }
+    }
+}
+
+fn trigger_to_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
+    if let Ok(mut s) = str.try_lock() {
+        s.clear();
+
+        for i in 0..4 {
+            if !trigger[i].active { continue } 
+
+            if s.len() > 0 {
+                s.push_str(" + ");
+            }
+
+            s.push_str(
+                &format!("[{}]",
+                    match trigger[i].key {
+                        KeyType::A(key) => map_key_to_name(key),
+                        KeyType::B(button) => map_button_to_name(button),
+                    }
+                )
+            );
+        }
+    }
+}
+
+fn map_key_to_name(key: Key) -> &'static str {
+    match key {
+        // --- Letters ---
+        Key::KeyA => "A",     Key::KeyB => "B",     Key::KeyC => "C",     Key::KeyD => "D",
+        Key::KeyE => "E",     Key::KeyF => "F",     Key::KeyG => "G",     Key::KeyH => "H",
+        Key::KeyI => "I",     Key::KeyJ => "J",     Key::KeyK => "K",     Key::KeyL => "L",
+        Key::KeyM => "M",     Key::KeyN => "N",     Key::KeyO => "O",     Key::KeyP => "P",
+        Key::KeyQ => "Q",     Key::KeyR => "R",     Key::KeyS => "S",     Key::KeyT => "T",
+        Key::KeyU => "U",     Key::KeyV => "V",     Key::KeyW => "W",     Key::KeyX => "X",
+        Key::KeyY => "Y",     Key::KeyZ => "Z",
+
+        // --- Numbers ---
+        Key::Num0 => "0",     Key::Num1 => "1",     Key::Num2 => "2",     Key::Num3 => "3",
+        Key::Num4 => "4",     Key::Num5 => "5",     Key::Num6 => "6",     Key::Num7 => "7",
+        Key::Num8 => "8",     Key::Num9 => "9",
+
+        // --- Modifiers & System Controls ---
+        Key::ShiftLeft => "Left Shift",
+        Key::ShiftRight => "Right Shift",
+        Key::ControlLeft => "Left Ctrl",
+        Key::ControlRight => "Right Ctrl",
+        Key::Alt => "Left Alt",
+        Key::AltGr => "Right Alt (AltGr)",
+        Key::MetaLeft => "Left Super/Win",
+        Key::MetaRight => "Right Super/Win",
+        Key::CapsLock => "Caps Lock",
+        Key::NumLock => "Num Lock",
+        Key::ScrollLock => "Scroll Lock",
+
+        // --- Structural & Navigation ---
+        Key::Return => "Enter",
+        Key::Space => "Space",
+        Key::Escape => "Esc",
+        Key::Backspace => "Backspace",
+        Key::Tab => "Tab",
+        Key::PrintScreen => "Print Screen",
+        Key::Pause => "Pause/Break",
+        Key::Insert => "Insert",
+        Key::Delete => "Delete",
+        Key::Home => "Home",
+        Key::End => "End",
+        Key::PageUp => "Page Up",
+        Key::PageDown => "Page Down",
+
+        // --- Directional Arrows ---
+        Key::UpArrow => "Up Arrow",
+        Key::DownArrow => "Down Arrow",
+        Key::LeftArrow => "Left Arrow",
+        Key::RightArrow => "Right Arrow",
+
+        // --- Function Keys ---
+        Key::F1 => "F1",     Key::F2 => "F2",     Key::F3 => "F3",     Key::F4 => "F4",
+        Key::F5 => "F5",     Key::F6 => "F6",     Key::F7 => "F7",     Key::F8 => "F8",
+        Key::F9 => "F9",     Key::F10 => "F10",   Key::F11 => "F11",   Key::F12 => "F12",
+
+        // --- Punctuation & Math Operators ---
+        Key::BackQuote => "`",
+        Key::Minus => "-",
+        Key::Equal => "=",
+        Key::LeftBracket => "[",
+        Key::RightBracket => "]",
+        Key::BackSlash => "\\",
+        Key::SemiColon => ";",
+        Key::Quote => "'",
+        Key::Comma => ",",
+        Key::Dot => ".",
+        Key::Slash => "/",
+
+        // --- Numpad (Specific Hardware Variants) ---
+        Key::Kp0 => "Numpad 0",       Key::Kp1 => "Numpad 1",       Key::Kp2 => "Numpad 2",
+        Key::Kp3 => "Numpad 3",       Key::Kp4 => "Numpad 4",       Key::Kp5 => "Numpad 5",
+        Key::Kp6 => "Numpad 6",       Key::Kp7 => "Numpad 7",       Key::Kp8 => "Numpad 8",
+        Key::Kp9 => "Numpad 9",
+        Key::KpMinus => "Numpad -",   Key::KpPlus => "Numpad +",    Key::KpMultiply => "Numpad *",
+        Key::KpDivide => "Numpad /",  Key::KpReturn => "Numpad Enter", Key::KpDelete => "Numpad .",
+
+        // --- Fallback Safe-Catch ---
+        // Handles media keys (Volume, Play/Pause) or OS-defined Unknown codes
+        // Key::Unknown(code) => {
+        //     let mut name = String::with_capacity(16);
+        //     let _ = write!(name, "{:?}", code);
+
+        //     name
+        // }
+        _ => "Unknown"
+    }
+}
+
+fn map_button_to_name(button: Button) -> &'static str {
+    match button {
+        Button::Left => "Mouse-left",
+        Button::Right => "Mouse-right",
+        Button::Middle => "Mouse-middle",
+        Button::Unknown(code) =>
+            match code {
+                1 => "Mouse-backward",
+                2 => "Mouse-forward",
+                _ => "Unknown"
+            }
     }
 }
