@@ -362,6 +362,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
     if is_pressed && current == KeyType::B(Button::Left) { // Left mouse
         if !common::mode_is_click_boost(mode) { return }
         if !click_context.trigger_active.load(Ordering::Relaxed) { return }
+        if click_context.bind_trigger.load(Ordering::Relaxed) { return }
 
         if let Ok(_) = click_context.running.try_lock() {
             click_context.last_click.store(common::get_now_ms(), Ordering::Relaxed);
@@ -399,6 +400,8 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             click_context.last_click.store(common::get_now_ms(), Ordering::Relaxed);
         }
     } else if is_pressed { // Check for triggers
+        if click_context.bind_trigger.load(Ordering::Relaxed) { return }
+
         let main_triggers = click_context.triggers.lock().unwrap().clone();
 
         if keys_match(&main_triggers, keys, current) { // Main trigger
