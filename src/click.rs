@@ -21,11 +21,11 @@ struct ClickContext {
     app: Arc<app::App>, 
 
     running: Arc<Mutex<i32>>,
-    last_click: Arc<AtomicU64>,
-    trigger_active: Arc<AtomicBool>,
-    simulated_click: Arc<AtomicBool>,
+    last_click_timestamp: Arc<AtomicU64>,
+    hotkey_active: Arc<AtomicBool>,
+    simulating_click: Arc<AtomicBool>,
 
-    triggers: Arc<Mutex<[KeySlot; 4]>>,
+    hotkey: Arc<Mutex<[KeySlot; 4]>>,
     quit: [KeySlot; 4],
     stop: [KeySlot; 4],
 }
@@ -37,10 +37,10 @@ pub fn init(
     let click_context = Arc::new(ClickContext {
         app: app,
         running: Arc::new(Mutex::new(1)),
-        last_click: Arc::new(AtomicU64::new(0)),
-        trigger_active: Arc::new(AtomicBool::new(false)),
-        simulated_click: Arc::new(AtomicBool::new(false)),
-        triggers: Arc::new(Mutex::new([
+        last_click_timestamp: Arc::new(AtomicU64::new(0)),
+        hotkey_active: Arc::new(AtomicBool::new(false)),
+        simulating_click: Arc::new(AtomicBool::new(false)),
+        hotkey: Arc::new(Mutex::new([
             KeySlot { active: true, key: KeyType::A(Key::CapsLock) },
             KeySlot { active: false, key: KeyType::A(Key::KeyA) },
             KeySlot { active: false, key: KeyType::A(Key::KeyA) },
@@ -234,9 +234,9 @@ pub fn init(
         });
     }
 
-    deserialize_trigger(&click_context);
+    deserialize_hotkey(&click_context);
 
-    display_trigger_as_str(&click_context.app.bind_str, &(*click_context.triggers.lock().unwrap()));
+    display_hotkey_as_str(&click_context.app.bind_str, &(*click_context.hotkey.lock().unwrap()));
 }
 
 fn keys_match(triggers: &[KeySlot; 4], keys: &KeyList, current: KeyType) -> bool {
@@ -356,27 +356,27 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
 
     if is_pressed && current == KeyType::B(Button::Left) { // Left mouse
         if !common::mode_is_click_boost(mode) { return }
-        if !click_context.trigger_active.load(Ordering::Relaxed) { return }
+        if !click_context.hotkey_active.load(Ordering::Relaxed) { return }
         if bind_trigger { return }
 
         if let Ok(_) = click_context.running.try_lock() {
-            click_context.last_click.store(common::get_now_ms(), Ordering::Relaxed);
+            click_context.last_click_timestamp.store(common::get_now_ms(), Ordering::Relaxed);
 
             loop {
-                let stamp = click_context.last_click.load(Ordering::Relaxed);
+                let stamp = click_context.last_click_timestamp.load(Ordering::Relaxed);
 
                 if stamp == 0 ||
                     (common::get_now_ms() - stamp)
                     >= fade { break; }
 
-                if !click_context.trigger_active.load(Ordering::Relaxed) { break; }
+                if !click_context.hotkey_active.load(Ordering::Relaxed) { break; }
 
-                click_context.simulated_click.store(true, Ordering::Relaxed);
+                click_context.simulating_click.store(true, Ordering::Relaxed);
 
                 let _ = simulate(&EventType::ButtonPress(Button::Left));
                 let _ = simulate(&EventType::ButtonRelease(Button::Left));
 
-                click_context.simulated_click.store(false, Ordering::Relaxed);
+                click_context.simulating_click.store(false, Ordering::Relaxed);
 
                 thread::sleep(
                     Duration::from_millis(
@@ -386,22 +386,22 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
 
             }
 
-            click_context.trigger_active.store(false, Ordering::Relaxed);
-            click_context.last_click.store(0, Ordering::Relaxed);
+            click_context.hotkey_active.store(false, Ordering::Relaxed);
+            click_context.last_click_timestamp.store(0, Ordering::Relaxed);
         } else {
-            let old = click_context.simulated_click.swap(false, Ordering::Relaxed);
+            let old = click_context.simulating_click.swap(false, Ordering::Relaxed);
             if old == true { return; }
 
-            click_context.last_click.store(common::get_now_ms(), Ordering::Relaxed);
+            click_context.last_click_timestamp.store(common::get_now_ms(), Ordering::Relaxed);
         }
     } else if is_pressed { // Check for triggers
         if bind_trigger { return }
 
-        let main_triggers = click_context.triggers.lock().unwrap().clone();
+        let hotkey = click_context.hotkey.lock().unwrap().clone();
 
-        if keys_match(&main_triggers, keys, current) { // Main trigger
+        if keys_match(&hotkey, keys, current) { // Hotkey 
             if common::mode_is_click_boost(mode) {
-                click_context.trigger_active.store(true, Ordering::Relaxed);
+                click_context.hotkey_active.store(true, Ordering::Relaxed);
 
                 let timeout = click_context.app.caps_timeout.load(Ordering::Relaxed);
                 if timeout > 0 {
@@ -410,15 +410,15 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                     );
 
                     if let Ok(_) = click_context.running.try_lock() {
-                        click_context.trigger_active.store(false, Ordering::Relaxed);
+                        click_context.hotkey_active.store(false, Ordering::Relaxed);
                     }
                 }
             } else if common::mode_is_auto_click(mode) {
                 if let Ok(_) = click_context.running.try_lock() {
-                    click_context.trigger_active.store(true, Ordering::Relaxed);
+                    click_context.hotkey_active.store(true, Ordering::Relaxed);
 
                     loop {
-                        if !click_context.trigger_active.load(Ordering::Relaxed) { break; }
+                        if !click_context.hotkey_active.load(Ordering::Relaxed) { break; }
 
                         let _ = simulate(&EventType::ButtonPress(Button::Left));
 
@@ -431,14 +431,14 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                         let _ = simulate(&EventType::ButtonRelease(Button::Left));
                     }
                 } else {
-                    click_context.trigger_active.store(false, Ordering::Relaxed);
+                    click_context.hotkey_active.store(false, Ordering::Relaxed);
                 }
             }
         } else if keys_match(&click_context.quit, keys, current) { // Quit
             std::process::exit(0);
         } else if keys_match(&click_context.stop, keys, current) { // Immediately stop autoclicking. 
             if common::mode_is_click_boost(mode) {
-                click_context.trigger_active.store(false, Ordering::Relaxed);
+                click_context.hotkey_active.store(false, Ordering::Relaxed);
             }
         }
     } else { // Releasing keys, used for keybind registration. 
@@ -453,33 +453,33 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
 
         click_context.app.bind_trigger.store(false, Ordering::Relaxed);
 
-        if let Ok(mut triggers) = click_context.triggers.lock() {
+        if let Ok(mut key) = click_context.hotkey.lock() {
             let mut index = 0;
             for slot in keys {
                 if index >= 4 { break }
 
                 if slot.active {
-                    triggers[index].active = true; 
-                    triggers[index].key = slot.key; 
+                    key[index].active = true; 
+                    key[index].key = slot.key; 
                     index += 1;
                 }
             }
 
             while index < 4 {
-                triggers[index].active = false;
+                key[index].active = false;
                 index += 1;
             }
             
-            display_trigger_as_str(&click_context.app.bind_str, &(*triggers));
+            display_hotkey_as_str(&click_context.app.bind_str, &(*key));
 
             click_context.app.set_trigger_serialized(
-                &serialize_trigger(&(*triggers))
+                &serialize_hotkey(&(*key))
             );
         }
     }
 }
 
-fn display_trigger_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
+fn display_hotkey_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
     if let Ok(mut s) = str.try_lock() {
         s.clear();
 
@@ -502,7 +502,7 @@ fn display_trigger_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
     }
 }
 
-fn serialize_trigger(trigger: &[KeySlot; 4]) -> String {
+fn serialize_hotkey(trigger: &[KeySlot; 4]) -> String {
     let mut str = String::new();
 
     for slot in trigger {
@@ -518,7 +518,7 @@ fn serialize_trigger(trigger: &[KeySlot; 4]) -> String {
     str
 }
 
-fn deserialize_trigger(click_context: &ClickContext) {
+fn deserialize_hotkey(click_context: &ClickContext) {
     let serialized =
         click_context.app.trigger_serialized
             .lock().unwrap().clone();
@@ -526,15 +526,15 @@ fn deserialize_trigger(click_context: &ClickContext) {
     if serialized.len() == 0 { return }
 
     let split: Vec<&str> = serialized.split(",").collect();
-    let mut triggers = click_context.triggers.lock().unwrap();
+    let mut hotkey = click_context.hotkey.lock().unwrap();
 
     let mut count = 0;
-    for trigger in &mut *triggers {
+    for key in &mut *hotkey {
         if count < split.len() {
-            trigger.key = key_serializer::deserialize(split[count]);
-            trigger.active = true;
+            key.key = key_serializer::deserialize(split[count]);
+            key.active = true;
         } else {
-            trigger.active = false;
+            key.active = false;
         }
 
         count += 1;
