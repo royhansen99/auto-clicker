@@ -339,15 +339,15 @@ impl Menu {
         if app::mode_is_click_boost(self.app.mode.load(Ordering::Relaxed)) {
             ui.add_space(20.0);
 
-            ui.label("Caps timeout (ms):");
+            ui.label("Hotkey timeout (ms):");
 
-            let caps_seconds = (self.timeout as f64 / 1000 as f64).to_string();
-            let caps_slider = ui.add(egui::Slider::new(&mut self.timeout, 0..=15000)
-                .text(format!("({caps_seconds} seconds)"))
+            let hotkey_seconds = (self.timeout as f64 / 1000 as f64).to_string();
+            let hotkey_slider = ui.add(egui::Slider::new(&mut self.timeout, 0..=15000)
+                .text(format!("({hotkey_seconds} seconds)"))
                 .step_by(1.0));
 
-            if caps_slider.changed() {
-                self.app.set_caps_timeout(self.timeout);
+            if hotkey_slider.changed() {
+                self.app.set_hotkey_timeout(self.timeout);
             }
 
             ui.add_space(20.0);

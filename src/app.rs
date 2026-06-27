@@ -98,7 +98,7 @@ impl App {
         self.save();
     }
 
-    pub fn set_caps_timeout(&self, caps_timeout: u64) {
+    pub fn set_hotkey_timeout(&self, caps_timeout: u64) {
         self.hotkey_timeout.store(caps_timeout, Ordering::Relaxed);
         self.save();
     }
