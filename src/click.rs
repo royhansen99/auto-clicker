@@ -2,7 +2,8 @@ use rdev::{listen, simulate, Event, EventType, Key, Button};
 use std::{thread, time::Duration};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use super::common;
+use std::{time::SystemTime, time::UNIX_EPOCH};
+use rand::Rng;
 use super::app;
 use super::key_serializer;
 
@@ -355,18 +356,18 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
     let bind_hotkey = click_context.app.bind_hotkey.load(Ordering::Relaxed);
 
     if is_pressed && current == KeyType::B(Button::Left) { // Left mouse
-        if !common::mode_is_click_boost(mode) { return }
+        if !app::mode_is_click_boost(mode) { return }
         if !click_context.hotkey_active.load(Ordering::Relaxed) { return }
         if bind_hotkey { return }
 
         if let Ok(_) = click_context.running.try_lock() {
-            click_context.last_click_timestamp.store(common::get_now_ms(), Ordering::Relaxed);
+            click_context.last_click_timestamp.store(get_now_ms(), Ordering::Relaxed);
 
             loop {
                 let stamp = click_context.last_click_timestamp.load(Ordering::Relaxed);
 
                 if stamp == 0 ||
-                    (common::get_now_ms() - stamp)
+                    (get_now_ms() - stamp)
                     >= fade { break; }
 
                 if !click_context.hotkey_active.load(Ordering::Relaxed) { break; }
@@ -380,7 +381,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
 
                 thread::sleep(
                     Duration::from_millis(
-                        common::get_rands(speed)
+                        get_rands(speed)
                     )
                 );
 
@@ -392,7 +393,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             let old = click_context.simulating_click.swap(false, Ordering::Relaxed);
             if old == true { return; }
 
-            click_context.last_click_timestamp.store(common::get_now_ms(), Ordering::Relaxed);
+            click_context.last_click_timestamp.store(get_now_ms(), Ordering::Relaxed);
         }
     } else if is_pressed { // Check for triggers
         if bind_hotkey { return }
@@ -400,7 +401,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
         let hotkey = click_context.hotkey.lock().unwrap().clone();
 
         if keys_match(&hotkey, keys, current) { // Hotkey 
-            if common::mode_is_click_boost(mode) {
+            if app::mode_is_click_boost(mode) {
                 click_context.hotkey_active.store(true, Ordering::Relaxed);
 
                 let timeout = click_context.app.hotkey_timeout.load(Ordering::Relaxed);
@@ -413,7 +414,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                         click_context.hotkey_active.store(false, Ordering::Relaxed);
                     }
                 }
-            } else if common::mode_is_auto_click(mode) {
+            } else if app::mode_is_auto_click(mode) {
                 if let Ok(_) = click_context.running.try_lock() {
                     click_context.hotkey_active.store(true, Ordering::Relaxed);
 
@@ -424,7 +425,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
 
                         thread::sleep(
                             Duration::from_millis(
-                                common::get_rands(speed)
+                                get_rands(speed)
                             )
                         );
 
@@ -437,7 +438,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
         } else if keys_match(&click_context.quit, keys, current) { // Quit
             std::process::exit(0);
         } else if keys_match(&click_context.stop, keys, current) { // Immediately stop autoclicking. 
-            if common::mode_is_click_boost(mode) {
+            if app::mode_is_click_boost(mode) {
                 click_context.hotkey_active.store(false, Ordering::Relaxed);
             }
         }
@@ -539,4 +540,47 @@ fn deserialize_trigger(click_context: &ClickContext) {
 
         count += 1;
     }
+}
+
+// Get random number to match it to a random interval (makes it harder for anti-cheats to detect)
+pub fn get_rands(speed: u8) -> u64 {
+    let random = rand::thread_rng().gen_range(1..10);
+    let _speed: f32 = match app::get_speed(speed) {
+        app::Speed::Normal => 1.5, // 45 clicks/sec
+        app::Speed::Fast => 1.0, // 62 clicks/sec
+        app::Speed::Faster => 0.7, // 88 clicks/sec 
+        app::Speed::Ultra => 0.5  // 130 clicks/Sec
+    };
+
+    let num = match random {
+        // 1 => 27,
+        // 2 => 25,
+        // 3 => 34,
+        // 4 => 23,
+        // 5 => 20,
+        // 6 => 30,
+        // 7 => 32,
+        // 8 => 21,
+        // 9 => 29,
+        // _ => 31 
+        1 => 17,
+        2 => 15,
+        3 => 14,
+        4 => 13,
+        5 => 10,
+        6 => 19,
+        7 => 12,
+        8 => 11,
+        9 => 19,
+        _ => 11 
+    };
+
+    (num as f32 * _speed) as u64
+}
+
+pub fn get_now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
 }

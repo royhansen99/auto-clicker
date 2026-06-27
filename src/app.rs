@@ -140,3 +140,43 @@ fn get_save_file(path: &PathBuf) -> PathBuf {
 
     _path
 }
+
+#[derive(PartialEq, Copy, Clone)]
+#[repr(u8)]
+pub enum Speed {
+    Normal,
+    Fast,
+    Faster,
+    Ultra
+}
+
+#[derive(PartialEq, Copy, Clone)]
+#[repr(u8)]
+pub enum Mode {
+    ClickBoost,
+    AutoClick
+}
+
+pub fn mode_to_enum(mode: u8) -> Mode {
+    match mode {
+        0 => Mode::ClickBoost,
+        _ => Mode::AutoClick
+    }
+}
+
+pub fn mode_is_click_boost(mode: u8) -> bool {
+    mode_to_enum(mode) == Mode::ClickBoost
+}
+
+pub fn mode_is_auto_click(mode: u8) -> bool {
+    mode_to_enum(mode) == Mode::AutoClick
+}
+
+pub fn get_speed(speed: u8) -> Speed {
+    match speed {
+        1 => Speed::Fast,
+        2 => Speed::Faster,
+        3 => Speed::Ultra,
+        _ => Speed::Normal
+    }
+}

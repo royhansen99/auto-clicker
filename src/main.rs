@@ -3,7 +3,6 @@
 use std::{thread};
 use std::sync::{Arc, mpsc};
 use rdev::{Event};
-mod common;
 mod click;
 mod app;
 mod menu;

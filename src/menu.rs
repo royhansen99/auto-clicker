@@ -8,7 +8,6 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{PhysicalKey, KeyCode};
 use winit::window::{Window, WindowId};
 use egui::{Frame, Color32, CornerRadius, Margin, Stroke, RichText};
-use super::common;
 use super::app;
 
 // Holds GPU resources once the window is physically created by the OS
@@ -26,8 +25,8 @@ struct Menu {
     app: Arc<app::App>,
 
     render_state: Option<RenderState>,
-    mode_value: common::Mode,
-    speed_value: common::Speed,
+    mode_value: app::Mode,
+    speed_value: app::Speed,
     timeout: u64,
     fade: u64,
     ui_queue_tx: mpsc::Sender<rdev::Event>
@@ -270,8 +269,8 @@ impl Menu {
         Self {
             app: app_ref,
             render_state: None,
-            mode_value: common::mode_to_enum(app.mode.load(Ordering::Relaxed)),
-            speed_value: common::get_speed(app.speed.load(Ordering::Relaxed)),
+            mode_value: app::mode_to_enum(app.mode.load(Ordering::Relaxed)),
+            speed_value: app::get_speed(app.speed.load(Ordering::Relaxed)),
             timeout: app.hotkey_timeout.load(Ordering::Relaxed),
             fade: app.fade_timeout.load(Ordering::Relaxed),
             ui_queue_tx
@@ -283,8 +282,8 @@ impl Menu {
 
         ui.label("Mode:");
         ui.horizontal( |ui| {
-            let click_boost = ui.radio_value(&mut self.mode_value, common::Mode::ClickBoost, "Click-boost");
-            let auto_click = ui.radio_value(&mut self.mode_value, common::Mode::AutoClick, "Auto-click");
+            let click_boost = ui.radio_value(&mut self.mode_value, app::Mode::ClickBoost, "Click-boost");
+            let auto_click = ui.radio_value(&mut self.mode_value, app::Mode::AutoClick, "Auto-click");
 
             if click_boost.changed() || auto_click.changed() {
                 let mode_value = self.mode_value as u8;
@@ -325,10 +324,10 @@ impl Menu {
 
         ui.label("Speed:");
         ui.horizontal( |ui| {
-            let normal = ui.radio_value(&mut self.speed_value, common::Speed::Normal, "Normal (45 clicks/s)");
-            let fast = ui.radio_value(&mut self.speed_value, common::Speed::Fast, "Fast (62 clicks/s)");
-            let faster = ui.radio_value(&mut self.speed_value, common::Speed::Faster, "Faster (88 clicks/s)");
-            let ultra = ui.radio_value(&mut self.speed_value, common::Speed::Ultra, "Ultra (130 clicks/sec");
+            let normal = ui.radio_value(&mut self.speed_value, app::Speed::Normal, "Normal (45 clicks/s)");
+            let fast = ui.radio_value(&mut self.speed_value, app::Speed::Fast, "Fast (62 clicks/s)");
+            let faster = ui.radio_value(&mut self.speed_value, app::Speed::Faster, "Faster (88 clicks/s)");
+            let ultra = ui.radio_value(&mut self.speed_value, app::Speed::Ultra, "Ultra (130 clicks/sec");
 
             if normal.changed() || fast.changed() || faster.changed() || ultra.changed() {
                 let speed_value = self.speed_value as u8;
@@ -337,7 +336,7 @@ impl Menu {
         });
         ui.end_row();
 
-        if common::mode_is_click_boost(self.app.mode.load(Ordering::Relaxed)) {
+        if app::mode_is_click_boost(self.app.mode.load(Ordering::Relaxed)) {
             ui.add_space(20.0);
 
             ui.label("Caps timeout (ms):");
