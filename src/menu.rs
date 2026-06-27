@@ -3,7 +3,7 @@ use std::time;
 use rdev::{Key};
 use std::sync::atomic::{Ordering};
 use winit::application::ApplicationHandler;
-use winit::event::{WindowEvent, ElementState};
+use winit::event::{WindowEvent, ElementState, KeyEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{PhysicalKey, KeyCode};
 use winit::window::{Window, WindowId};
@@ -249,19 +249,7 @@ impl ApplicationHandler for Menu {
                 self.render_state = Some(state);
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                let key = map_key(event.physical_key);
-
-                self.ui_queue_tx.send(
-                    rdev::Event {
-                        event_type: if event.state == ElementState::Pressed {
-                            rdev::EventType::KeyPress(key)
-                        } else {
-                            rdev::EventType::KeyRelease(key)
-                        }, 
-                        name: None,
-                        time: time::SystemTime::now()
-                    }
-                ).unwrap();
+                self.keyboard_event(event);
             }
             // Dont need this, since mouse events are detected by rdev.
             // WindowEvent::MouseInput { state, button, .. } => {
@@ -390,6 +378,22 @@ impl Menu {
                 .max_width(150.0)
                 .max_height(150.0)
         );
+    }
+
+    fn keyboard_event(&self, event: KeyEvent) {
+        let key = map_key(event.physical_key);
+
+        self.ui_queue_tx.send(
+            rdev::Event {
+                event_type: if event.state == ElementState::Pressed {
+                    rdev::EventType::KeyPress(key)
+                } else {
+                    rdev::EventType::KeyRelease(key)
+                }, 
+                name: None,
+                time: time::SystemTime::now()
+            }
+        ).unwrap();
     }
 }
 
