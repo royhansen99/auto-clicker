@@ -242,7 +242,7 @@ pub fn init(
     }
 
     let bind_str_copy = bind_str.clone();
-    trigger_to_str(&bind_str_copy, &(*click_context.triggers.lock().unwrap()));
+    display_trigger_as_str(&bind_str_copy, &(*click_context.triggers.lock().unwrap()));
 }
 
 fn keys_match(triggers: &[KeySlot; 4], keys: &KeyList, current: KeyType) -> bool {
@@ -450,25 +450,22 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
         if !click_context.bind_trigger.load(Ordering::Relaxed) { return }
 
         // If only left mouse, dont register.
-        if current == KeyType::B(Button::Left) {
-            let mut count = 0;
-            for i in 0..10 {
-                if keys[i].active { count += 1 }
-            }
-
-            if count == 1 { return }
+        if current == KeyType::B(Button::Left)
+            && keys.iter().filter(|i| i.active).count() == 1 
+        {
+            return
         }
 
         click_context.bind_trigger.store(false, Ordering::Relaxed);
 
         if let Ok(mut triggers) = click_context.triggers.lock() {
             let mut index = 0;
-            for i in 0..10 {
+            for slot in keys {
                 if index >= 4 { break }
 
-                if keys[i].active {
+                if slot.active {
                     triggers[index].active = true; 
-                    triggers[index].key = keys[i].key; 
+                    triggers[index].key = slot.key; 
                     index += 1;
                 }
             }
@@ -478,17 +475,17 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                 index += 1;
             }
             
-            trigger_to_str(&click_context.bind_str, &(*triggers));
+            display_trigger_as_str(&click_context.bind_str, &(*triggers));
         }
     }
 }
 
-fn trigger_to_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
+fn display_trigger_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
     if let Ok(mut s) = str.try_lock() {
         s.clear();
 
-        for i in 0..4 {
-            if !trigger[i].active { continue } 
+        for slot in trigger {
+            if !slot.active { continue } 
 
             if s.len() > 0 {
                 s.push_str(" + ");
@@ -496,7 +493,7 @@ fn trigger_to_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
 
             s.push_str(
                 &format!("[{}]",
-                    match trigger[i].key {
+                    match slot.key {
                         KeyType::A(key) => map_key_to_name(key),
                         KeyType::B(button) => map_button_to_name(button),
                     }
