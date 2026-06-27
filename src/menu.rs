@@ -157,7 +157,7 @@ impl ApplicationHandler for Menu {
                 
                 let full_output = state.egui_state.egui_ctx().run(raw_input, |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        self.build_ui(ui);
+                        self.build_ui(ui, ctx);
                     });
                 });
 
@@ -277,7 +277,7 @@ impl Menu {
         }
     }
 
-    fn build_ui(&mut self, ui: &mut egui::Ui) {
+    fn build_ui(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         ui.add_space(20.0);
 
         ui.label("Mode:");
@@ -367,6 +367,7 @@ impl Menu {
         ui.add_space(30.0);
         if ui.button("Reset to defaults").clicked() {
             self.app.reset();
+            self.refresh();
         }
         ui.end_row();
 
@@ -393,6 +394,20 @@ impl Menu {
                 time: time::SystemTime::now()
             }
         ).unwrap();
+    }
+
+    fn refresh(&mut self) {
+        self.mode_value =
+            app::mode_to_enum(self.app.mode.load(Ordering::Relaxed));
+
+        self.speed_value =
+            app::get_speed(self.app.speed.load(Ordering::Relaxed));
+
+        self.timeout =
+            self.app.hotkey_timeout.load(Ordering::Relaxed);
+
+        self.fade =
+            self.app.fade_timeout.load(Ordering::Relaxed);
     }
 }
 
