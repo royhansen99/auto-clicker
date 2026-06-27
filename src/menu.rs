@@ -323,8 +323,14 @@ impl Menu {
                 }
             });
 
-        if ui.button("Record hotkey").clicked() {
-            self.app.bind_trigger.store(true, Ordering::Relaxed);
+        if self.app.bind_trigger.load(Ordering::Relaxed) {
+            if ui.button("Cancel").clicked() {
+                self.app.bind_trigger.store(false, Ordering::Relaxed);
+            }
+        } else {
+            if ui.button("Record hotkey").clicked() {
+                self.app.bind_trigger.store(true, Ordering::Relaxed);
+            }
         }
 
         ui.add_space(20.0);
