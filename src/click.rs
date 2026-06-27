@@ -234,9 +234,9 @@ pub fn init(
         });
     }
 
-    deserialize_hotkey(&click_context);
+    deserialize_trigger(&click_context);
 
-    display_hotkey_as_str(&click_context.app.bind_str, &(*click_context.hotkey.lock().unwrap()));
+    display_trigger_as_str(&click_context.app.bind_str, &(*click_context.hotkey.lock().unwrap()));
 }
 
 fn keys_match(triggers: &[KeySlot; 4], keys: &KeyList, current: KeyType) -> bool {
@@ -341,7 +341,7 @@ fn handler(click_context: &ClickContext, keys_active: &Arc<Mutex<KeyList>>, even
 
     drop(keys);
 
-    if click_context.app.bind_trigger.load(Ordering::Relaxed) && is_pressed {
+    if click_context.app.bind_hotkey.load(Ordering::Relaxed) && is_pressed {
         return
     } else if let Some(cur) = current {
         process(&click_context, &copy_keys.unwrap(), cur, is_pressed);
@@ -352,12 +352,12 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
     let speed = click_context.app.speed.load(Ordering::Relaxed); 
     let mode = click_context.app.mode.load(Ordering::Relaxed);
     let fade = click_context.app.fade_timeout.load(Ordering::Relaxed); 
-    let bind_trigger = click_context.app.bind_trigger.load(Ordering::Relaxed);
+    let bind_hotkey = click_context.app.bind_hotkey.load(Ordering::Relaxed);
 
     if is_pressed && current == KeyType::B(Button::Left) { // Left mouse
         if !common::mode_is_click_boost(mode) { return }
         if !click_context.hotkey_active.load(Ordering::Relaxed) { return }
-        if bind_trigger { return }
+        if bind_hotkey { return }
 
         if let Ok(_) = click_context.running.try_lock() {
             click_context.last_click_timestamp.store(common::get_now_ms(), Ordering::Relaxed);
@@ -395,7 +395,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             click_context.last_click_timestamp.store(common::get_now_ms(), Ordering::Relaxed);
         }
     } else if is_pressed { // Check for triggers
-        if bind_trigger { return }
+        if bind_hotkey { return }
 
         let hotkey = click_context.hotkey.lock().unwrap().clone();
 
@@ -403,7 +403,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             if common::mode_is_click_boost(mode) {
                 click_context.hotkey_active.store(true, Ordering::Relaxed);
 
-                let timeout = click_context.app.caps_timeout.load(Ordering::Relaxed);
+                let timeout = click_context.app.hotkey_timeout.load(Ordering::Relaxed);
                 if timeout > 0 {
                     thread::sleep(
                         Duration::from_millis(timeout)
@@ -442,7 +442,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             }
         }
     } else { // Releasing keys, used for keybind registration. 
-        if !bind_trigger { return }
+        if !bind_hotkey { return }
 
         // If only left mouse, dont register.
         if current == KeyType::B(Button::Left)
@@ -451,7 +451,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             return
         }
 
-        click_context.app.bind_trigger.store(false, Ordering::Relaxed);
+        click_context.app.bind_hotkey.store(false, Ordering::Relaxed);
 
         if let Ok(mut key) = click_context.hotkey.lock() {
             let mut index = 0;
@@ -470,16 +470,16 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                 index += 1;
             }
             
-            display_hotkey_as_str(&click_context.app.bind_str, &(*key));
+            display_trigger_as_str(&click_context.app.bind_str, &(*key));
 
-            click_context.app.set_trigger_serialized(
-                &serialize_hotkey(&(*key))
+            click_context.app.set_hotkey_serialized(
+                &serialize_trigger(&(*key))
             );
         }
     }
 }
 
-fn display_hotkey_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
+fn display_trigger_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
     if let Ok(mut s) = str.try_lock() {
         s.clear();
 
@@ -502,7 +502,7 @@ fn display_hotkey_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
     }
 }
 
-fn serialize_hotkey(trigger: &[KeySlot; 4]) -> String {
+fn serialize_trigger(trigger: &[KeySlot; 4]) -> String {
     let mut str = String::new();
 
     for slot in trigger {
@@ -518,9 +518,9 @@ fn serialize_hotkey(trigger: &[KeySlot; 4]) -> String {
     str
 }
 
-fn deserialize_hotkey(click_context: &ClickContext) {
+fn deserialize_trigger(click_context: &ClickContext) {
     let serialized =
-        click_context.app.trigger_serialized
+        click_context.app.hotkey_serialized
             .lock().unwrap().clone();
 
     if serialized.len() == 0 { return }

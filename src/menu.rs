@@ -284,7 +284,7 @@ impl Menu {
             render_state: None,
             mode_value: common::mode_to_enum(app.mode.load(Ordering::Relaxed)),
             speed_value: common::get_speed(app.speed.load(Ordering::Relaxed)),
-            timeout: app.caps_timeout.load(Ordering::Relaxed),
+            timeout: app.hotkey_timeout.load(Ordering::Relaxed),
             fade: app.fade_timeout.load(Ordering::Relaxed),
             ui_queue_tx
         }
@@ -309,7 +309,7 @@ impl Menu {
 
         ui.label("Hotkey:");
 
-        let bind_active = self.app.bind_trigger.load(Ordering::Relaxed);
+        let bind_active = self.app.bind_hotkey.load(Ordering::Relaxed);
         Frame::NONE
             .fill(Color32::from_rgb(40, 44, 52))       // Background color
             .stroke(Stroke::new(if bind_active { 1.5 } else { 0.0 }, Color32::RED))
@@ -323,13 +323,13 @@ impl Menu {
                 }
             });
 
-        if self.app.bind_trigger.load(Ordering::Relaxed) {
+        if self.app.bind_hotkey.load(Ordering::Relaxed) {
             if ui.button("Cancel").clicked() {
-                self.app.bind_trigger.store(false, Ordering::Relaxed);
+                self.app.bind_hotkey.store(false, Ordering::Relaxed);
             }
         } else {
             if ui.button("Record hotkey").clicked() {
-                self.app.bind_trigger.store(true, Ordering::Relaxed);
+                self.app.bind_hotkey.store(true, Ordering::Relaxed);
             }
         }
 

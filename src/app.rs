@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 pub struct App {
     pub mode: Arc<AtomicU8>,
     pub speed: Arc<AtomicU8>,
-    pub caps_timeout: Arc<AtomicU64>,
+    pub hotkey_timeout: Arc<AtomicU64>,
     pub fade_timeout: Arc<AtomicU64>,
-    pub trigger_serialized: Arc<Mutex<String>>,
-    pub bind_trigger: Arc<AtomicBool>,
+    pub hotkey_serialized: Arc<Mutex<String>>,
+    pub bind_hotkey: Arc<AtomicBool>,
     pub bind_str: Arc<Mutex<String>>,
 }
 
@@ -28,10 +28,10 @@ impl App {
         App {
             mode: Arc::new(AtomicU8::new(mode)),
             speed: Arc::new(AtomicU8::new(speed)),
-            caps_timeout: Arc::new(AtomicU64::new(caps)),
+            hotkey_timeout: Arc::new(AtomicU64::new(caps)),
             fade_timeout: Arc::new(AtomicU64::new(fade)),
-            trigger_serialized: Arc::new(Mutex::new(String::new())),
-            bind_trigger: Arc::new(AtomicBool::new(false)),
+            hotkey_serialized: Arc::new(Mutex::new(String::new())),
+            bind_hotkey: Arc::new(AtomicBool::new(false)),
             bind_str: Arc::new(Mutex::new(String::new())),
         }
     }
@@ -53,9 +53,9 @@ impl App {
             if parts.len() == 6 && parts[0] == SAVE_VERSION {
                 self.mode.store(parts[1].parse().unwrap(), Ordering::Relaxed);
                 self.speed.store(parts[2].parse().unwrap(), Ordering::Relaxed);
-                self.caps_timeout.store(parts[3].parse().unwrap(), Ordering::Relaxed);
+                self.hotkey_timeout.store(parts[3].parse().unwrap(), Ordering::Relaxed);
                 self.fade_timeout.store(parts[4].parse().unwrap(), Ordering::Relaxed);
-                *self.trigger_serialized.lock().unwrap() = parts[5].parse().unwrap();
+                *self.hotkey_serialized.lock().unwrap() = parts[5].parse().unwrap();
             }
         }
     }
@@ -67,13 +67,13 @@ impl App {
 
         let mode = self.mode.load(Ordering::Relaxed).to_string();
         let speed = self.speed.load(Ordering::Relaxed).to_string();
-        let caps_timeout = self.caps_timeout.load(Ordering::Relaxed).to_string();
+        let caps_timeout = self.hotkey_timeout.load(Ordering::Relaxed).to_string();
         let fade_timeout = self.fade_timeout.load(Ordering::Relaxed).to_string();
-        let trigger_serialized = self.trigger_serialized.lock().unwrap().clone();
+        let hotkey_serialized = self.hotkey_serialized.lock().unwrap().clone();
 
         let _ = writeln!(
             file,
-            "{SAVE_VERSION};{mode};{speed};{caps_timeout};{fade_timeout};{trigger_serialized}"
+            "{SAVE_VERSION};{mode};{speed};{caps_timeout};{fade_timeout};{hotkey_serialized}"
         );
     }
 
@@ -82,7 +82,7 @@ impl App {
 
         self.mode.store(mode, Ordering::Relaxed);
         self.speed.store(speed, Ordering::Relaxed);
-        self.caps_timeout.store(caps, Ordering::Relaxed);
+        self.hotkey_timeout.store(caps, Ordering::Relaxed);
         self.fade_timeout.store(fade, Ordering::Relaxed);
 
         self.save();
@@ -99,7 +99,7 @@ impl App {
     }
 
     pub fn set_caps_timeout(&self, caps_timeout: u64) {
-        self.caps_timeout.store(caps_timeout, Ordering::Relaxed);
+        self.hotkey_timeout.store(caps_timeout, Ordering::Relaxed);
         self.save();
     }
 
@@ -108,8 +108,8 @@ impl App {
         self.save();
     }
 
-    pub fn set_trigger_serialized(&self, serialized: &String) {
-        *self.trigger_serialized.lock().unwrap() =
+    pub fn set_hotkey_serialized(&self, serialized: &String) {
+        *self.hotkey_serialized.lock().unwrap() =
             String::from(serialized);
 
         self.save();
