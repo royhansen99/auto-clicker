@@ -377,8 +377,7 @@ impl Menu {
         }
         ui.end_row();
 
-        ui.add_space(60.0);
-        ui.heading("This window must be unfocused/minimized for keys to work.");
+        ui.add_space(30.0);
 
         ui.add(
             egui::Image::new(egui::include_image!("../troll.png"))
