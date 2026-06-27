@@ -523,6 +523,8 @@ fn deserialize_trigger(click_context: &ClickContext) {
         click_context.app.trigger_serialized
             .lock().unwrap().clone();
 
+    if serialized.len() == 0 { return }
+
     let split: Vec<&str> = serialized.split(",").collect();
     let mut triggers = click_context.triggers.lock().unwrap();
 

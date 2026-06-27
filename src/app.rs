@@ -16,6 +16,8 @@ pub struct App {
     pub bind_str: Arc<Mutex<String>>,
 }
 
+const SAVE_VERSION: &str = "v1";
+
 fn defaults() -> (u8, u8, u64, u64) {
     (0, 1, 300, 500)
 }
@@ -48,12 +50,12 @@ impl App {
         if let Some(first_line) = contents.lines().next() {
             let parts: Vec<&str> = first_line.split(';').collect();
             
-            if parts.len() == 5 {
-                self.mode.store(parts[0].parse().unwrap(), Ordering::Relaxed);
-                self.speed.store(parts[1].parse().unwrap(), Ordering::Relaxed);
-                self.caps_timeout.store(parts[2].parse().unwrap(), Ordering::Relaxed);
-                self.fade_timeout.store(parts[3].parse().unwrap(), Ordering::Relaxed);
-                *self.trigger_serialized.lock().unwrap() = parts[4].parse().unwrap();
+            if parts.len() == 6 && parts[0] == SAVE_VERSION {
+                self.mode.store(parts[1].parse().unwrap(), Ordering::Relaxed);
+                self.speed.store(parts[2].parse().unwrap(), Ordering::Relaxed);
+                self.caps_timeout.store(parts[3].parse().unwrap(), Ordering::Relaxed);
+                self.fade_timeout.store(parts[4].parse().unwrap(), Ordering::Relaxed);
+                *self.trigger_serialized.lock().unwrap() = parts[5].parse().unwrap();
             }
         }
     }
@@ -71,7 +73,7 @@ impl App {
 
         let _ = writeln!(
             file,
-            "{mode};{speed};{caps_timeout};{fade_timeout};{trigger_serialized}"
+            "{SAVE_VERSION};{mode};{speed};{caps_timeout};{fade_timeout};{trigger_serialized}"
         );
     }
 
