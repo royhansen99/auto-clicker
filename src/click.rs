@@ -1,11 +1,13 @@
 use rdev::{listen, simulate, Event, EventType, Key, Button};
 use std::{thread, time::Duration};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use super::common;
+use super::app;
+use super::key_serializer;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-enum KeyType { A(Key), B(Button) }
+pub enum KeyType { A(Key), B(Button) }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct KeySlot {
@@ -16,15 +18,12 @@ struct KeySlot {
 type KeyList = [KeySlot; 10];
 
 struct ClickContext {
-    mode: Arc<AtomicU8>, timeout: Arc<AtomicU64>, fade: Arc<AtomicU64>,
-    speed: Arc<AtomicU8>,
-    
+    app: Arc<app::App>, 
+
     running: Arc<Mutex<i32>>,
     last_click: Arc<AtomicU64>,
     trigger_active: Arc<AtomicBool>,
     simulated_click: Arc<AtomicBool>,
-    bind_trigger: Arc<AtomicBool>,
-    bind_str: Arc<Mutex<String>>,
 
     triggers: Arc<Mutex<[KeySlot; 4]>>,
     quit: [KeySlot; 4],
@@ -32,21 +31,15 @@ struct ClickContext {
 }
 
 pub fn init(
-    mode: Arc<AtomicU8>, timeout: Arc<AtomicU64>,
-    fade: Arc<AtomicU64>, speed: Arc<AtomicU8>,
-    bind_trigger: Arc<AtomicBool>, bind_str: Arc<Mutex<String>>,
+    app: Arc<app::App>,
     ui_queue_rx: mpsc::Receiver<Event> 
 ) {
-    let bind_str_copy = bind_str.clone();
     let click_context = Arc::new(ClickContext {
-        mode, timeout, fade, speed,
-
+        app: app,
         running: Arc::new(Mutex::new(1)),
         last_click: Arc::new(AtomicU64::new(0)),
         trigger_active: Arc::new(AtomicBool::new(false)),
         simulated_click: Arc::new(AtomicBool::new(false)),
-        bind_trigger,
-        bind_str: bind_str_copy,
         triggers: Arc::new(Mutex::new([
             KeySlot { active: true, key: KeyType::A(Key::CapsLock) },
             KeySlot { active: false, key: KeyType::A(Key::KeyA) },
@@ -241,8 +234,9 @@ pub fn init(
         });
     }
 
-    let bind_str_copy = bind_str.clone();
-    display_trigger_as_str(&bind_str_copy, &(*click_context.triggers.lock().unwrap()));
+    deserialize_trigger(&click_context);
+
+    display_trigger_as_str(&click_context.app.bind_str, &(*click_context.triggers.lock().unwrap()));
 }
 
 fn keys_match(triggers: &[KeySlot; 4], keys: &KeyList, current: KeyType) -> bool {
@@ -347,7 +341,7 @@ fn handler(click_context: &ClickContext, keys_active: &Arc<Mutex<KeyList>>, even
 
     drop(keys);
 
-    if click_context.bind_trigger.load(Ordering::Relaxed) && is_pressed {
+    if click_context.app.bind_trigger.load(Ordering::Relaxed) && is_pressed {
         return
     } else if let Some(cur) = current {
         process(&click_context, &copy_keys.unwrap(), cur, is_pressed);
@@ -355,14 +349,15 @@ fn handler(click_context: &ClickContext, keys_active: &Arc<Mutex<KeyList>>, even
 }
 
 fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pressed: bool) {
-    let speed = click_context.speed.load(Ordering::Relaxed); 
-    let mode = click_context.mode.load(Ordering::Relaxed);
-    let fade = click_context.fade.load(Ordering::Relaxed); 
+    let speed = click_context.app.speed.load(Ordering::Relaxed); 
+    let mode = click_context.app.mode.load(Ordering::Relaxed);
+    let fade = click_context.app.fade_timeout.load(Ordering::Relaxed); 
+    let bind_trigger = click_context.app.bind_trigger.load(Ordering::Relaxed);
 
     if is_pressed && current == KeyType::B(Button::Left) { // Left mouse
         if !common::mode_is_click_boost(mode) { return }
         if !click_context.trigger_active.load(Ordering::Relaxed) { return }
-        if click_context.bind_trigger.load(Ordering::Relaxed) { return }
+        if bind_trigger { return }
 
         if let Ok(_) = click_context.running.try_lock() {
             click_context.last_click.store(common::get_now_ms(), Ordering::Relaxed);
@@ -400,7 +395,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             click_context.last_click.store(common::get_now_ms(), Ordering::Relaxed);
         }
     } else if is_pressed { // Check for triggers
-        if click_context.bind_trigger.load(Ordering::Relaxed) { return }
+        if bind_trigger { return }
 
         let main_triggers = click_context.triggers.lock().unwrap().clone();
 
@@ -408,7 +403,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             if common::mode_is_click_boost(mode) {
                 click_context.trigger_active.store(true, Ordering::Relaxed);
 
-                let timeout = click_context.timeout.load(Ordering::Relaxed);
+                let timeout = click_context.app.caps_timeout.load(Ordering::Relaxed);
                 if timeout > 0 {
                     thread::sleep(
                         Duration::from_millis(timeout)
@@ -447,7 +442,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             }
         }
     } else { // Releasing keys, used for keybind registration. 
-        if !click_context.bind_trigger.load(Ordering::Relaxed) { return }
+        if !bind_trigger { return }
 
         // If only left mouse, dont register.
         if current == KeyType::B(Button::Left)
@@ -456,7 +451,7 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
             return
         }
 
-        click_context.bind_trigger.store(false, Ordering::Relaxed);
+        click_context.app.bind_trigger.store(false, Ordering::Relaxed);
 
         if let Ok(mut triggers) = click_context.triggers.lock() {
             let mut index = 0;
@@ -475,7 +470,11 @@ fn process(click_context: &ClickContext, keys: &KeyList, current: KeyType, is_pr
                 index += 1;
             }
             
-            display_trigger_as_str(&click_context.bind_str, &(*triggers));
+            display_trigger_as_str(&click_context.app.bind_str, &(*triggers));
+
+            click_context.app.set_trigger_serialized(
+                &serialize_trigger(&(*triggers))
+            );
         }
     }
 }
@@ -494,8 +493,8 @@ fn display_trigger_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
             s.push_str(
                 &format!("[{}]",
                     match slot.key {
-                        KeyType::A(key) => map_key_to_name(key),
-                        KeyType::B(button) => map_button_to_name(button),
+                        KeyType::A(key) => key_serializer::key_to_name(key),
+                        KeyType::B(button) => key_serializer::button_to_name(button),
                     }
                 )
             );
@@ -503,104 +502,39 @@ fn display_trigger_as_str(str: &Arc<Mutex<String>>, trigger: &[KeySlot; 4]) {
     }
 }
 
-fn map_key_to_name(key: Key) -> &'static str {
-    match key {
-        // --- Letters ---
-        Key::KeyA => "A",     Key::KeyB => "B",     Key::KeyC => "C",     Key::KeyD => "D",
-        Key::KeyE => "E",     Key::KeyF => "F",     Key::KeyG => "G",     Key::KeyH => "H",
-        Key::KeyI => "I",     Key::KeyJ => "J",     Key::KeyK => "K",     Key::KeyL => "L",
-        Key::KeyM => "M",     Key::KeyN => "N",     Key::KeyO => "O",     Key::KeyP => "P",
-        Key::KeyQ => "Q",     Key::KeyR => "R",     Key::KeyS => "S",     Key::KeyT => "T",
-        Key::KeyU => "U",     Key::KeyV => "V",     Key::KeyW => "W",     Key::KeyX => "X",
-        Key::KeyY => "Y",     Key::KeyZ => "Z",
+fn serialize_trigger(trigger: &[KeySlot; 4]) -> String {
+    let mut str = String::new();
 
-        // --- Numbers ---
-        Key::Num0 => "0",     Key::Num1 => "1",     Key::Num2 => "2",     Key::Num3 => "3",
-        Key::Num4 => "4",     Key::Num5 => "5",     Key::Num6 => "6",     Key::Num7 => "7",
-        Key::Num8 => "8",     Key::Num9 => "9",
+    for slot in trigger {
+        if !slot.active { continue } 
 
-        // --- Modifiers & System Controls ---
-        Key::ShiftLeft => "Left Shift",
-        Key::ShiftRight => "Right Shift",
-        Key::ControlLeft => "Left Ctrl",
-        Key::ControlRight => "Right Ctrl",
-        Key::Alt => "Left Alt",
-        Key::AltGr => "Right Alt (AltGr)",
-        Key::MetaLeft => "Left Super/Win",
-        Key::MetaRight => "Right Super/Win",
-        Key::CapsLock => "Caps Lock",
-        Key::NumLock => "Num Lock",
-        Key::ScrollLock => "Scroll Lock",
+        if str.len() > 0 { str.push_str(","); }
 
-        // --- Structural & Navigation ---
-        Key::Return => "Enter",
-        Key::Space => "Space",
-        Key::Escape => "Esc",
-        Key::Backspace => "Backspace",
-        Key::Tab => "Tab",
-        Key::PrintScreen => "Print Screen",
-        Key::Pause => "Pause/Break",
-        Key::Insert => "Insert",
-        Key::Delete => "Delete",
-        Key::Home => "Home",
-        Key::End => "End",
-        Key::PageUp => "Page Up",
-        Key::PageDown => "Page Down",
-
-        // --- Directional Arrows ---
-        Key::UpArrow => "Up Arrow",
-        Key::DownArrow => "Down Arrow",
-        Key::LeftArrow => "Left Arrow",
-        Key::RightArrow => "Right Arrow",
-
-        // --- Function Keys ---
-        Key::F1 => "F1",     Key::F2 => "F2",     Key::F3 => "F3",     Key::F4 => "F4",
-        Key::F5 => "F5",     Key::F6 => "F6",     Key::F7 => "F7",     Key::F8 => "F8",
-        Key::F9 => "F9",     Key::F10 => "F10",   Key::F11 => "F11",   Key::F12 => "F12",
-
-        // --- Punctuation & Math Operators ---
-        Key::BackQuote => "`",
-        Key::Minus => "-",
-        Key::Equal => "=",
-        Key::LeftBracket => "[",
-        Key::RightBracket => "]",
-        Key::BackSlash => "\\",
-        Key::SemiColon => ";",
-        Key::Quote => "'",
-        Key::Comma => ",",
-        Key::Dot => ".",
-        Key::Slash => "/",
-
-        // --- Numpad (Specific Hardware Variants) ---
-        Key::Kp0 => "Numpad 0",       Key::Kp1 => "Numpad 1",       Key::Kp2 => "Numpad 2",
-        Key::Kp3 => "Numpad 3",       Key::Kp4 => "Numpad 4",       Key::Kp5 => "Numpad 5",
-        Key::Kp6 => "Numpad 6",       Key::Kp7 => "Numpad 7",       Key::Kp8 => "Numpad 8",
-        Key::Kp9 => "Numpad 9",
-        Key::KpMinus => "Numpad -",   Key::KpPlus => "Numpad +",    Key::KpMultiply => "Numpad *",
-        Key::KpDivide => "Numpad /",  Key::KpReturn => "Numpad Enter", Key::KpDelete => "Numpad .",
-
-        // --- Fallback Safe-Catch ---
-        // Handles media keys (Volume, Play/Pause) or OS-defined Unknown codes
-        // Key::Unknown(code) => {
-        //     let mut name = String::with_capacity(16);
-        //     let _ = write!(name, "{:?}", code);
-
-        //     name
-        // }
-        _ => "Unknown"
+        str.push_str(
+           &key_serializer::serialize(slot.key)
+        );
     }
+
+    str
 }
 
-fn map_button_to_name(button: Button) -> &'static str {
-    match button {
-        Button::Left => "Mouse-left",
-        Button::Right => "Mouse-right",
-        Button::Middle => "Mouse-middle",
-        Button::Unknown(code) =>
-            match code {
-                1 => "Mouse-backward",
-                2 => "Mouse-forward",
-                _ => "Unknown"
-            }
+fn deserialize_trigger(click_context: &ClickContext) {
+    let serialized =
+        click_context.app.trigger_serialized
+            .lock().unwrap().clone();
+
+    let split: Vec<&str> = serialized.split(",").collect();
+    let mut triggers = click_context.triggers.lock().unwrap();
+
+    let mut count = 0;
+    for trigger in &mut *triggers {
+        if count < split.len() {
+            trigger.key = key_serializer::deserialize(split[count]);
+            trigger.active = true;
+        } else {
+            trigger.active = false;
+        }
+
+        count += 1;
     }
 }

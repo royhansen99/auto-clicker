@@ -1,7 +1,7 @@
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
 use std::time;
 use rdev::{Key};
-use std::sync::atomic::{AtomicU64, AtomicU8, AtomicBool, Ordering};
+use std::sync::atomic::{Ordering};
 use winit::application::ApplicationHandler;
 use winit::event::{WindowEvent, ElementState};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -9,7 +9,7 @@ use winit::keyboard::{PhysicalKey, KeyCode};
 use winit::window::{Window, WindowId};
 use egui::{Frame, Color32, CornerRadius, Margin, Stroke, RichText};
 use super::common;
-use super::save;
+use super::app;
 
 // Holds GPU resources once the window is physically created by the OS
 struct RenderState {
@@ -22,25 +22,20 @@ struct RenderState {
     egui_renderer: egui_wgpu::Renderer,
 }
 
-struct App {
-    state: Option<RenderState>,
-    // Add your reactive UI fields here
+struct Menu {
+    app: Arc<app::App>,
+
+    render_state: Option<RenderState>,
     mode_value: common::Mode,
-    mode: Arc<AtomicU8>,
     speed_value: common::Speed,
-    speed: Arc<AtomicU8>,
     timeout: u64,
-    caps_timeout: Arc<AtomicU64>,
     fade: u64,
-    fade_timeout: Arc<AtomicU64>,
-    bind_trigger: Arc<AtomicBool>,
-    bind_str: Arc<Mutex<String>>,
     ui_queue_tx: mpsc::Sender<rdev::Event>
 }
 
-impl ApplicationHandler for App {
+impl ApplicationHandler for Menu {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.state.is_some() {
+        if self.render_state.is_some() {
             return;
         }
 
@@ -120,7 +115,7 @@ impl ApplicationHandler for App {
         );
 
         // Save allocated objects back to App
-        self.state = Some(RenderState {
+        self.render_state = Some(RenderState {
             window,
             surface,
             device,
@@ -132,7 +127,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        let state = match &mut self.state {
+        let state = match &mut self.render_state {
             Some(s) => s,
             None => return,
         };
@@ -156,7 +151,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
-                let mut state = self.state.take().unwrap();
+                let mut state = self.render_state.take().unwrap();
 
                 // Prepare immediate mode UI data
                 let raw_input = state.egui_state.take_egui_input(&state.window);
@@ -177,12 +172,12 @@ impl ApplicationHandler for App {
                     Ok(frame) => frame,
                     Err(wgpu::SurfaceError::Outdated) => {
                         state.surface.configure(&state.device, &state.config);
-                        self.state = Some(state);
+                        self.render_state = Some(state);
                         return;
                     }
                     Err(e) => {
                         eprintln!("Surface error: {:?}", e);
-                        self.state = Some(state);
+                        self.render_state = Some(state);
                         return;
                     }
                 };
@@ -242,7 +237,7 @@ impl ApplicationHandler for App {
                 // 1. Process the window event and catch the response
                 let response = state.egui_state.on_window_event(&state.window, &event);
                 if response.consumed {
-                    self.state = Some(state);
+                    self.render_state = Some(state);
                     return; 
                 }
 
@@ -251,7 +246,7 @@ impl ApplicationHandler for App {
                     state.window.request_redraw();
                 }
 
-                self.state = Some(state);
+                self.render_state = Some(state);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let key = map_key(event.physical_key);
@@ -277,25 +272,20 @@ impl ApplicationHandler for App {
     }
 }
 
-impl App {
+impl Menu {
     pub fn new(
-        mode: Arc<AtomicU8>, speed: Arc<AtomicU8>,
-        caps_timeout: Arc<AtomicU64>, fade_timeout: Arc<AtomicU64>,
-        bind_trigger: Arc<AtomicBool>, bind_str: Arc<Mutex<String>>,
+        app: Arc<app::App>,
         ui_queue_tx: mpsc::Sender<rdev::Event>,
     ) -> Self {
+        let app_ref = app.clone();
+
         Self {
-            state: None,
-            mode_value: common::mode_to_enum(mode.load(Ordering::Relaxed)),
-            mode,
-            speed_value: common::get_speed(speed.load(Ordering::Relaxed)),
-            speed,
-            timeout: caps_timeout.load(Ordering::Relaxed),
-            caps_timeout,
-            fade: fade_timeout.load(Ordering::Relaxed),
-            fade_timeout,
-            bind_trigger,
-            bind_str,
+            app: app_ref,
+            render_state: None,
+            mode_value: common::mode_to_enum(app.mode.load(Ordering::Relaxed)),
+            speed_value: common::get_speed(app.speed.load(Ordering::Relaxed)),
+            timeout: app.caps_timeout.load(Ordering::Relaxed),
+            fade: app.fade_timeout.load(Ordering::Relaxed),
             ui_queue_tx
         }
     }
@@ -310,8 +300,7 @@ impl App {
 
             if click_boost.changed() || auto_click.changed() {
                 let mode_value = self.mode_value as u8;
-                self.mode.store(mode_value, Ordering::Relaxed);
-                self.save();
+                self.app.set_mode(mode_value);
             }
         });
         ui.end_row();
@@ -320,7 +309,7 @@ impl App {
 
         ui.label("Hotkey:");
 
-        let bind_active = self.bind_trigger.load(Ordering::Relaxed);
+        let bind_active = self.app.bind_trigger.load(Ordering::Relaxed);
         Frame::NONE
             .fill(Color32::from_rgb(40, 44, 52))       // Background color
             .stroke(Stroke::new(if bind_active { 1.5 } else { 0.0 }, Color32::RED))
@@ -330,12 +319,12 @@ impl App {
                 if bind_active {
                     ui.label(RichText::new("Recording").color(Color32::RED));
                 } else {
-                    ui.label(self.bind_str.lock().unwrap().clone());
+                    ui.label(self.app.bind_str.lock().unwrap().clone());
                 }
             });
 
         if ui.button("Record hotkey").clicked() {
-            self.bind_trigger.store(true, Ordering::Relaxed);
+            self.app.bind_trigger.store(true, Ordering::Relaxed);
         }
 
         ui.add_space(20.0);
@@ -349,13 +338,12 @@ impl App {
 
             if normal.changed() || fast.changed() || faster.changed() || ultra.changed() {
                 let speed_value = self.speed_value as u8;
-                self.speed.store(speed_value, Ordering::Relaxed);
-                self.save();
+                self.app.set_speed(speed_value);
             }
         });
         ui.end_row();
 
-        if common::mode_is_click_boost(self.mode.load(Ordering::Relaxed)) {
+        if common::mode_is_click_boost(self.app.mode.load(Ordering::Relaxed)) {
             ui.add_space(20.0);
 
             ui.label("Caps timeout (ms):");
@@ -366,8 +354,7 @@ impl App {
                 .step_by(1.0));
 
             if caps_slider.changed() {
-                self.caps_timeout.store(self.timeout, Ordering::Relaxed);
-                self.save();
+                self.app.set_caps_timeout(self.timeout);
             }
 
             ui.add_space(20.0);
@@ -380,14 +367,13 @@ impl App {
                 .step_by(1.0));
 
             if fade_slider.changed() {
-                self.fade_timeout.store(self.fade, Ordering::Relaxed);
-                self.save();
+                self.app.set_fade_timeout(self.fade);
             }
         }
 
         ui.add_space(30.0);
         if ui.button("Reset to defaults").clicked() {
-            self.reset();
+            self.app.reset();
         }
         ui.end_row();
 
@@ -400,44 +386,14 @@ impl App {
                 .max_height(150.0)
         );
     }
-
-    fn save(&self) {
-        save::save(
-            self.mode.load(Ordering::Relaxed),
-            self.speed.load(Ordering::Relaxed),
-            self.caps_timeout.load(Ordering::Relaxed),
-            self.fade_timeout.load(Ordering::Relaxed)
-        );
-    }
-
-    fn reset(&mut self) {
-        let (mode, speed, caps, fade) = save::defaults();
-
-        self.mode_value = common::mode_to_enum(mode);
-        self.speed_value = common::get_speed(speed);
-        self.timeout = caps;
-        self.fade = fade;
-
-        self.mode.store(mode, Ordering::Relaxed);
-        self.speed.store(speed, Ordering::Relaxed);
-        self.caps_timeout.store(caps, Ordering::Relaxed);
-        self.fade_timeout.store(fade, Ordering::Relaxed);
-
-        self.save();
-    }
 }
 
-pub fn start(
-    mode: Arc<AtomicU8>, speed: Arc<AtomicU8>,
-    caps_timeout: Arc<AtomicU64>, fade_timeout: Arc<AtomicU64>,
-    bind_trigger: Arc<AtomicBool>, bind_str: Arc<Mutex<String>>,
+pub fn init(
+    app: Arc<app::App>,
     ui_queue_tx: mpsc::Sender<rdev::Event>,
 ) {
     let event_loop = EventLoop::new().unwrap();
-    let mut app = App::new(
-        mode, speed, caps_timeout, fade_timeout,
-        bind_trigger, bind_str, ui_queue_tx
-    );
+    let mut app = Menu::new(app, ui_queue_tx);
     let _ = event_loop.run_app(&mut app);
 }
 
