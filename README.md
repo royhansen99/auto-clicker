@@ -9,10 +9,10 @@ It provides two modes of auto-clicking:
 __Click-boost__  
 Will boost your left-mouse clicking once you hit the activation keybinding, and will stop boosting when you stop clicking.
 
-__Auto-click__
+__Auto-click__  
 Activated once you hit the activation keybind and will keep left-mouse clicking until you hit the keybind again to stop.
 
-__Keybindings__
+__Keybindings__  
 - The default activation keybind is: Caps-lock (you can change it)  
 - Quit: Ctrl + Q  
 
