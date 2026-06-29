@@ -5,6 +5,7 @@ use std::sync::{Arc, mpsc};
 use rdev::{Event};
 mod click;
 mod app;
+mod window_creator;
 mod menu;
 mod key_serializer;
 
